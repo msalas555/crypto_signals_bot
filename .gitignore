@@ -2,8 +2,15 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.log
-*.txt
+nohup.out
 *.env
+.env.local
+*.db
+*.sqlite
+*.sqlite3
 .venv/
 venv/
 ENV/
+.pytest_cache/
+dist/
+*.egg-info/

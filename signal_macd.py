@@ -1,61 +1,45 @@
-import requests
-import json
-from typing import List
+"""MACD sub-signal strategy (kept as a standalone entry point).
 
-def calculate_ema(prices: List[float], period: int) -> List[float]:
-    if len(prices) < period:
-        return []
-    ema = [sum(prices[:period]) / period]
-    multiplier = 2 / (period + 1)
-    for price in prices[period:]:
-        ema_value = (price - ema[-1]) * multiplier + ema[-1]
-        ema.append(ema_value)
-    return ema
+The production signal path is signal_engine.SignalEngine; this module exists
+for backward compatibility and per-strategy diagnostics.
+"""
 
-def get_macd_line(closes: List[float]) -> List[float]:
-    ema12 = calculate_ema(closes, 12)
-    ema26 = calculate_ema(closes, 26)
-    
-    if len(ema12) < len(ema26):
-        ema12 = ema12[-len(ema26):]
-    
-    macd = [e12 - e26 for e12, e26 in zip(ema12, ema26)]
-    return macd
+import config
+from data import get_ohlc
+from indicators import get_macd_line, get_signal_line
 
-def get_signal_line(macd: List[float]) -> List[float]:
-    return calculate_ema(macd, 9)
 
-def get_trading_signal():
+def get_trading_signal(pair=config.DEFAULT_PAIR, interval=config.BASE_INTERVAL):
+    """Return (action, reason) from MACD crossover logic with warmup."""
     try:
-        response = requests.get('https://api.kraken.com/0/public/OHLC', params={'pair': 'XXBTZUSD', 'interval': 240})
-        data = response.json()
-        closes = [float(entry[4]) for entry in data['result']['XXBTZUSD']][-60:]
-        
-        if len(closes) < 34:
-            return "Hold: Insufficient data"
-        
+        ohlc = get_ohlc(pair, interval, limit=config.FETCH_LIMIT)
+        closes = ohlc.closes
+
+        if len(closes) < config.MACD_WARMUP_BARS:
+            return "HOLD", "Insufficient data"
+
         macd_line = get_macd_line(closes)
-        signal_line = get_signal_line(macd_line)
-        
+        signal_line = get_signal_line(macd_line, config.MACD_SIGNAL)
+
         if len(signal_line) < 2:
-            return "Hold: Calculating indicators"
-        
+            return "HOLD", "Calculating indicators"
+
         prev_macd = macd_line[-2]
         curr_macd = macd_line[-1]
         prev_signal = signal_line[-2]
         curr_signal = signal_line[-1]
-        
+
         if curr_macd > curr_signal and prev_macd <= prev_signal:
-            print("Buy: Bullish crossover detected")
-            return "BUY"
+            return "BUY", "Bullish crossover detected"
         elif curr_macd < curr_signal and prev_macd >= prev_signal:
-            print("Take Profit: Bearish crossover detected")
-            return "TAKE PROFIT"
-        print("Hold: No clear signal")
-        return "HOLD"
-    
+            return "SELL", "Bearish crossover detected"
+
+        return "HOLD", "No clear signal"
+
     except Exception as e:
-        return f"Error: {str(e)}"
+        return "HOLD", f"Error: {str(e)}"
+
 
 if __name__ == "__main__":
-    print(get_trading_signal())
+    signal, reason = get_trading_signal()
+    print(f"Signal: {signal}, Reason: {reason}")
